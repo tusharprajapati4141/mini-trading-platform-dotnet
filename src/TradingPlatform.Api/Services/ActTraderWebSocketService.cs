@@ -21,20 +21,23 @@ public interface IActTraderWebSocketService
 
 /// <summary>
 /// Manages the ActTrader WebSocket connection (with HTTP Digest auth, subscription lifecycle,
-/// exponential backoff reconnects, and optional simulated feed mode + auth-failure fallback),
+/// exponential backoff reconnects, and optional simulated feed mode + zero-tick/auth fallback),
 /// plus throttled SignalR price broadcasting.
 /// </summary>
 public sealed class ActTraderWebSocketService : BackgroundService, IActTraderWebSocketService
 {
     private static readonly Dictionary<string, decimal> SimulatedBasePrices = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["BTC-USD"] = 67654.10m,
-        ["ETH-USD"] = 3420.50m,
+        ["EURUSD"] = 1.08345m,
         ["GBPUSD"] = 1.27210m,
         ["USDJPY"] = 156.245m,
-        ["EURUSD"] = 1.08345m,
-        ["XAUUSD"] = 2334.40m,
+        ["BTCUSD"] = 67654.10m,
+        ["BTC-USD"] = 67654.10m,
+        ["UKOIL"] = 77.35m,
         ["USOIL"] = 77.35m,
+        ["USDCHF"] = 0.89240m,
+        ["XAUUSD"] = 2334.40m,
+        ["ETH-USD"] = 3420.50m,
         ["AUDUSD"] = 0.66420m
     };
 
@@ -58,6 +61,7 @@ public sealed class ActTraderWebSocketService : BackgroundService, IActTraderWeb
     private string _statusMessage = "Initializing...";
     private DateTime? _lastMessageAt;
     private int _reconnectAttempts;
+    private bool _liveZeroFallbackActive;
 
     public ActTraderWebSocketService(
         IActTraderAuthService authService,
@@ -160,6 +164,7 @@ public sealed class ActTraderWebSocketService : BackgroundService, IActTraderWeb
         lock (_stateLock)
         {
             _reconnectAttempts = 0;
+            _liveZeroFallbackActive = false;
         }
 
         CancelCurrentSession();
@@ -173,6 +178,7 @@ public sealed class ActTraderWebSocketService : BackgroundService, IActTraderWeb
             _useMockFeed = useMockFeed;
             _feedMode = useMockFeed ? "Simulated" : "Live";
             _reconnectAttempts = 0;
+            _liveZeroFallbackActive = false;
         }
 
         if (!useMockFeed)
@@ -243,7 +249,6 @@ public sealed class ActTraderWebSocketService : BackgroundService, IActTraderWeb
             }
             catch (OperationCanceledException)
             {
-                // Mode switched or manual reconnect requested
                 continue;
             }
             finally
@@ -262,7 +267,7 @@ public sealed class ActTraderWebSocketService : BackgroundService, IActTraderWeb
             if (_feedMode != "SimulatedFallback")
                 _feedMode = "Simulated";
             modeLabel = _feedMode == "SimulatedFallback"
-                ? "Simulated Demo Feed (ActTrader 401 fallback active)"
+                ? "Simulated Demo Feed (ActTrader fallback active)"
                 : "Simulated Demo Feed";
             symbols = _subscribedSymbols.ToList();
         }
@@ -277,12 +282,38 @@ public sealed class ActTraderWebSocketService : BackgroundService, IActTraderWeb
         var tickInterval = Math.Clamp(_options.Value.MockTickIntervalMs, 150, 5000);
         using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(tickInterval));
 
-        // Seed immediate initial snapshot so dashboard populates right away
         EmitSimulatedBatch();
 
         while (await timer.WaitForNextTickAsync(ct))
         {
             EmitSimulatedBatch();
+        }
+    }
+
+    private async Task RunZeroTickSupplementLoopAsync(CancellationToken ct)
+    {
+        var tickInterval = Math.Clamp(_options.Value.MockTickIntervalMs, 150, 5000);
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(tickInterval));
+
+        try
+        {
+            while (await timer.WaitForNextTickAsync(ct))
+            {
+                bool active;
+                lock (_stateLock)
+                {
+                    active = _liveZeroFallbackActive;
+                }
+
+                if (active)
+                {
+                    EmitSimulatedBatch();
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Expected when WS session closes
         }
     }
 
@@ -307,7 +338,6 @@ public sealed class ActTraderWebSocketService : BackgroundService, IActTraderWeb
                 ? existing.LastPrice
                 : basePrice;
 
-            // Random walk +/- 0.10% per tick
             var pctMove = (decimal)(Random.Shared.NextDouble() - 0.5) * 0.002m;
             var nextMid = Math.Max(0.0001m, currentMid * (1m + pctMove));
             var halfSpread = nextMid * 0.00025m;
@@ -371,6 +401,7 @@ public sealed class ActTraderWebSocketService : BackgroundService, IActTraderWeb
                 {
                     _reconnectAttempts = 0;
                     _feedMode = "Live";
+                    _liveZeroFallbackActive = false;
                 }
 
                 List<string> symbolsSnapshot;
@@ -382,11 +413,23 @@ public sealed class ActTraderWebSocketService : BackgroundService, IActTraderWeb
                 await SendSubscriptionCommandAsync("subscribe", symbolsSnapshot, sessionCt);
                 await UpdateStateAsync(
                     FeedConnectionState.Connected,
-                    $"Streaming live ActTrader prices ({symbolsSnapshot.Count} instruments)");
+                    $"Connected to ActTrader WebSocket ({symbolsSnapshot.Count} instruments)");
 
-                _logger.LogInformation("Connected to ActTrader WebSocket and subscribed to {Count} instruments.", symbolsSnapshot.Count);
+                _logger.LogInformation("Connected to ActTrader WebSocket ({WsEndpoint}) and subscribed to {Count} instruments.",
+                    _options.Value.WebSocketEndpoint, symbolsSnapshot.Count);
 
-                await ReceiveLoopAsync(ws, sessionCt);
+                using var supplementCts = CancellationTokenSource.CreateLinkedTokenSource(sessionCt);
+                var supplementTask = RunZeroTickSupplementLoopAsync(supplementCts.Token);
+
+                try
+                {
+                    await ReceiveLoopAsync(ws, sessionCt);
+                }
+                finally
+                {
+                    supplementCts.Cancel();
+                    try { await supplementTask; } catch { /* ignore cancellation */ }
+                }
 
                 if (!sessionCt.IsCancellationRequested)
                 {
@@ -446,6 +489,7 @@ public sealed class ActTraderWebSocketService : BackgroundService, IActTraderWeb
     {
         var buffer = new byte[8192];
         using var messageStream = new MemoryStream();
+        var consecutiveZeroTicks = 0;
 
         while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
         {
@@ -471,20 +515,61 @@ public sealed class ActTraderWebSocketService : BackgroundService, IActTraderWeb
                 continue;
 
             var rawText = Encoding.UTF8.GetString(messageStream.GetBuffer(), 0, (int)messageStream.Length);
-            var parsedTicks = ActTraderTickerParser.Parse(rawText, _logger);
+            var parsed = ActTraderTickerParser.ParseDetailed(rawText, _logger);
 
-            if (parsedTicks.Count == 0)
-                continue;
-
-            var now = DateTime.UtcNow;
-            lock (_stateLock)
+            if (parsed.Ticks.Count > 0)
             {
-                _lastMessageAt = now;
+                consecutiveZeroTicks = 0;
+                var wasFallback = false;
+                lock (_stateLock)
+                {
+                    if (_liveZeroFallbackActive)
+                    {
+                        _liveZeroFallbackActive = false;
+                        _feedMode = "Live";
+                        wasFallback = true;
+                    }
+                    _lastMessageAt = DateTime.UtcNow;
+                }
+
+                if (wasFallback)
+                {
+                    await UpdateStateAsync(FeedConnectionState.Connected, "Streaming live ActTrader quotes");
+                }
+
+                var now = DateTime.UtcNow;
+                foreach (var item in parsed.Ticks)
+                {
+                    _priceStore.UpsertTick(item.Symbol, item.Bid, item.Ask, item.SourceTime, now);
+                }
             }
-
-            foreach (var item in parsedTicks)
+            else if (parsed.ZeroPlaceholderCount > 0)
             {
-                _priceStore.UpsertTick(item.Symbol, item.Bid, item.Ask, item.SourceTime, now);
+                consecutiveZeroTicks += parsed.ZeroPlaceholderCount;
+                if (consecutiveZeroTicks >= 3 &&
+                    _options.Value.AutoFallbackToMockOnAuthError)
+                {
+                    bool activateFallback = false;
+                    lock (_stateLock)
+                    {
+                        if (!_liveZeroFallbackActive)
+                        {
+                            _liveZeroFallbackActive = true;
+                            _feedMode = "SimulatedFallback";
+                            activateFallback = true;
+                        }
+                    }
+
+                    if (activateFallback)
+                    {
+                        _logger.LogWarning(
+                            "ActTrader Demo WebSocket is connected and authenticated, but streaming bid=0/ask=0 placeholder ticks. Activating simulated fallback quotes while keeping live WS open.");
+                        EmitSimulatedBatch();
+                        await UpdateStateAsync(
+                            FeedConnectionState.Connected,
+                            "Live ActTrader WS connected (demo feed sent bid=0/ask=0 placeholders; simulated quotes active)");
+                    }
+                }
             }
         }
     }

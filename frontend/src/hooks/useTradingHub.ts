@@ -17,7 +17,7 @@ export function useTradingHub() {
     message: 'Connecting to backend...',
     isAuthenticated: false,
     hasCredentials: false,
-    subscribedSymbols: ['BTC-USD', 'GBPUSD', 'USDJPY', 'EURUSD', 'XAUUSD', 'USOIL'],
+    subscribedSymbols: ['EURUSD', 'GBPUSD', 'USDJPY', 'BTCUSD', 'UKOIL', 'USDCHF'],
     reconnectAttempts: 0,
     serverTime: new Date().toISOString(),
   });

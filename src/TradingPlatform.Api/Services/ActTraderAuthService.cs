@@ -137,6 +137,7 @@ public sealed class ActTraderAuthService : IActTraderAuthService
 
                 using var authRequest = new HttpRequestMessage(HttpMethod.Get, authUri);
                 authRequest.Headers.TryAddWithoutValidation("Authorization", authorizationHeader);
+                authRequest.Headers.TryAddWithoutValidation("User-Agent", "MiniTradingPlatform/1.0");
                 authRequest.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
 
                 finalResponse = await client.SendAsync(authRequest, cancellationToken);

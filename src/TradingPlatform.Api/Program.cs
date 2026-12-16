@@ -47,6 +47,7 @@ builder.Services.AddDbContext<TradingDbContext>(options =>
 builder.Services.AddHttpClient("ActTraderAuth", client =>
 {
     client.Timeout = TimeSpan.FromSeconds(15);
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("MiniTradingPlatform/1.0");
 });
 
 builder.Services.AddSingleton<IPriceStore, InMemoryPriceStore>();

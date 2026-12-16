@@ -10,12 +10,12 @@ It authenticates against the ActTrader REST API using HTTP Digest Authentication
 
 Configured in `src/TradingPlatform.Api/appsettings.json` (`ActTrader:DefaultInstruments`) and dynamically extensible at runtime via the dashboard or `POST /api/prices/subscribe`:
 
-- `BTC-USD` (Crypto)
+- `EURUSD` (FX)
 - `GBPUSD` (FX)
 - `USDJPY` (FX)
-- `EURUSD` (FX)
-- `XAUUSD` (Metals)
-- `USOIL` (Commodities)
+- `BTCUSD` (Crypto)
+- `UKOIL` (Commodities)
+- `USDCHF` (FX)
 
 ---
 
@@ -124,7 +124,9 @@ The `TradingPlatform.Tests` xUnit suite verifies:
 
 ## API Assumptions & Known Limitations
 
-1. **ActTrader Authentication Format**: Per the ActTrader Postman reference, `GET /api/v2/auth/token?lifetime=20` issues a `401 Unauthorized` with a `WWW-Authenticate: Digest ...` challenge and returns `{ "success": true, "message": "token", "result": "<token>" }`. `ActTraderAuthService` implements RFC 2617/7616 Digest Auth (MD5 & SHA-256) with an HTTP Basic fallback, and gracefully parses `result`, `token`, `access_token`, or plain-text responses.
-2. **WebSocket Ticker Schema Variations**: `ActTraderTickerParser` handles the documented `{ "event": "ticker", "payload": [{ "m": "...", "time": "...", "bid": ..., "ask": ... }] }` format as well as single-object `payload` or alternative key names (`symbol`, `instrument`, `last`, `price`), while safely ignoring heartbeats/subscription acks and malformed frames.
+1. **ActTrader Demo vs Production Endpoints & Authentication**:
+   - The assignment PDF lists `http://s138.acttrader.com:10138/api/v2/auth/token` and `ws://s138.acttrader.com:22138/ws?token={TOKEN}` (production ports), while Capital Street FX Demo accounts authenticate against `http://s138.acttrader.com:11138/api/v2/auth/token` (`GET` with HTTP Digest Auth, returning `{ "success": true, "message": "token", "result": "<token>" }`) and stream on `ws://s138.acttrader.com:23138/ws?token={TOKEN}`. Both are configurable via `ActTrader:AuthEndpoint` / `ActTrader:WebSocketEndpoint` or environment variables.
+2. **Demo WebSocket Placeholder Zero Ticks & Fallback**:
+   - Verified live against `ws://s138.acttrader.com:23138/ws?token={TOKEN}` that the demo feed currently emits `{ "event": "ticker", "payload": [{ "m": "EURUSD", "time": "...", "bid": 0, "ask": 0, "high": 0, "low": 0 }] }` placeholder quotes. `ActTraderTickerParser` filters zero-price placeholders and `ActTraderWebSocketService` keeps the live authenticated WebSocket open while supplementing simulated ticks when `AutoFallbackToMockOnAuthError = true` (switching seamlessly to live quotes whenever non-zero ticks arrive).
 3. **Local Prototype Execution Engine**: Orders are validated and executed locally in `TradingService` against the latest live feed price and persisted in SQLite (`Trades` table) rather than routing live broker orders via ActTrader's `placemarket` endpoint, matching the assignment's prototype scope.
 4. **No Hardcoded Prices**: If the WebSocket feed is disconnected or has not yet received a tick for a symbol, orders for that symbol are cleanly rejected (`Status = "Rejected"`) and logged rather than falling back to static/mock prices.

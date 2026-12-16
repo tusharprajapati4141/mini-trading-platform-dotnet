@@ -52,7 +52,7 @@ export function App() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [connModalOpen, setConnModalOpen] = useState(false);
 
-  const [selectedSymbol, setSelectedSymbol] = useState('BTC-USD');
+  const [selectedSymbol, setSelectedSymbol] = useState('EURUSD');
   const [tradesPage, setTradesPage] = useState<TradesPageResponse>({
     items: [],
     totalCount: 0,

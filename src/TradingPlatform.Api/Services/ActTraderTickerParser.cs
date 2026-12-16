@@ -9,18 +9,25 @@ public sealed record ParsedTickerMessage(
     decimal Ask,
     string? SourceTime);
 
+public sealed record TickerParseResult(
+    IReadOnlyList<ParsedTickerMessage> Ticks,
+    int ZeroPlaceholderCount);
+
 /// <summary>
-/// Parses ActTrader WebSocket JSON messages gracefully, handling both documented ticker arrays,
+/// Parses ActTrader WebSocket JSON messages gracefully, handling documented ticker objects,
 /// bare JSON arrays, single-object payloads, heartbeat strings, and placeholder zero ticks.
 /// </summary>
 public static class ActTraderTickerParser
 {
-    public static IReadOnlyList<ParsedTickerMessage> Parse(string rawJson, ILogger? logger = null)
+    public static IReadOnlyList<ParsedTickerMessage> Parse(string rawJson, ILogger? logger = null) =>
+        ParseDetailed(rawJson, logger).Ticks;
+
+    public static TickerParseResult ParseDetailed(string rawJson, ILogger? logger = null)
     {
         if (string.IsNullOrWhiteSpace(rawJson) ||
             string.Equals(rawJson.Trim(), "heartbeat", StringComparison.OrdinalIgnoreCase))
         {
-            return Array.Empty<ParsedTickerMessage>();
+            return new TickerParseResult(Array.Empty<ParsedTickerMessage>(), 0);
         }
 
         try
@@ -28,22 +35,20 @@ public static class ActTraderTickerParser
             using var doc = JsonDocument.Parse(rawJson);
             var root = doc.RootElement;
 
-            // Bare JSON array of ticks: [ { "m"/"s": "BTC-USD", "bid": ..., "ask": ..., "time": ... } ]
             if (root.ValueKind == JsonValueKind.Array)
                 return ExtractFromPayload(root);
 
             if (root.ValueKind != JsonValueKind.Object)
-                return Array.Empty<ParsedTickerMessage>();
+                return new TickerParseResult(Array.Empty<ParsedTickerMessage>(), 0);
 
-            // Documented format: { "event": "ticker", "payload": [ { "m": "BTC-USD", "time": "...", "bid": ..., "ask": ... } ] }
             if (root.TryGetProperty("event", out var eventProp))
             {
                 var eventName = eventProp.GetString();
                 if (!string.Equals(eventName, "ticker", StringComparison.OrdinalIgnoreCase))
-                    return Array.Empty<ParsedTickerMessage>();
+                    return new TickerParseResult(Array.Empty<ParsedTickerMessage>(), 0);
 
                 if (!root.TryGetProperty("payload", out var payload))
-                    return Array.Empty<ParsedTickerMessage>();
+                    return new TickerParseResult(Array.Empty<ParsedTickerMessage>(), 0);
 
                 return ExtractFromPayload(payload);
             }
@@ -51,49 +56,52 @@ public static class ActTraderTickerParser
             if (root.TryGetProperty("payload", out var directPayload))
                 return ExtractFromPayload(directPayload);
 
-            if (TryParseSingleItem(root, out var directItem))
-                return new[] { directItem };
+            var (ok, isZero, directItem) = TryParseSingleItem(root);
+            if (ok)
+                return new TickerParseResult(new[] { directItem }, 0);
 
-            return Array.Empty<ParsedTickerMessage>();
+            return new TickerParseResult(Array.Empty<ParsedTickerMessage>(), isZero ? 1 : 0);
         }
         catch (JsonException ex)
         {
             logger?.LogWarning(ex, "Malformed WebSocket JSON ignored: {Snippet}",
                 rawJson.Length > 180 ? rawJson[..180] + "..." : rawJson);
-            return Array.Empty<ParsedTickerMessage>();
+            return new TickerParseResult(Array.Empty<ParsedTickerMessage>(), 0);
         }
     }
 
-    private static IReadOnlyList<ParsedTickerMessage> ExtractFromPayload(JsonElement payload)
+    private static TickerParseResult ExtractFromPayload(JsonElement payload)
     {
         var results = new List<ParsedTickerMessage>();
+        var zeroCount = 0;
 
         if (payload.ValueKind == JsonValueKind.Array)
         {
             foreach (var item in payload.EnumerateArray())
             {
-                if (TryParseSingleItem(item, out var parsed))
-                    results.Add(parsed);
+                var (ok, isZero, parsed) = TryParseSingleItem(item);
+                if (ok) results.Add(parsed);
+                else if (isZero) zeroCount++;
             }
         }
         else if (payload.ValueKind == JsonValueKind.Object)
         {
-            if (TryParseSingleItem(payload, out var parsed))
-                results.Add(parsed);
+            var (ok, isZero, parsed) = TryParseSingleItem(payload);
+            if (ok) results.Add(parsed);
+            else if (isZero) zeroCount++;
         }
 
-        return results;
+        return new TickerParseResult(results, zeroCount);
     }
 
-    private static bool TryParseSingleItem(JsonElement item, out ParsedTickerMessage parsed)
+    private static (bool Ok, bool IsZeroPlaceholder, ParsedTickerMessage Parsed) TryParseSingleItem(JsonElement item)
     {
-        parsed = default!;
         if (item.ValueKind != JsonValueKind.Object)
-            return false;
+            return (false, false, default!);
 
         var symbol = TryGetString(item, "m", "symbol", "instrument", "s");
         if (string.IsNullOrWhiteSpace(symbol))
-            return false;
+            return (false, false, default!);
 
         var bid = TryGetDecimal(item, "bid", "b", "Bid");
         var ask = TryGetDecimal(item, "ask", "a", "Ask");
@@ -108,13 +116,11 @@ public static class ActTraderTickerParser
         var finalBid = bid ?? 0m;
         var finalAsk = ask ?? 0m;
 
-        // Ignore placeholder zero ticks (e.g., bid=0, ask=0 from unentitled demo accounts)
         if (finalBid <= 0 || finalAsk <= 0)
-            return false;
+            return (false, true, default!);
 
         var time = TryGetString(item, "time", "timestamp", "t");
-        parsed = new ParsedTickerMessage(symbol.Trim().ToUpperInvariant(), finalBid, finalAsk, time);
-        return true;
+        return (true, false, new ParsedTickerMessage(symbol.Trim().ToUpperInvariant(), finalBid, finalAsk, time));
     }
 
     private static string? TryGetString(JsonElement obj, params string[] keys)

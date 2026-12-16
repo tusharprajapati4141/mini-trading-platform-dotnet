@@ -2,7 +2,7 @@ namespace TradingPlatform.Api.Configuration;
 
 /// <summary>
 /// Configuration settings for ActTrader REST authentication, WebSocket streaming,
-/// and optional simulated demo feed mode for local evaluation.
+/// and optional simulated demo feed fallback for local evaluation.
 /// Sensitive values (Username, Password) must be supplied via environment variables,
 /// user secrets, or runtime connection API — never hardcoded in source control.
 /// </summary>
@@ -10,22 +10,22 @@ public sealed class ActTraderOptions
 {
     public const string SectionName = "ActTrader";
 
-    public string AuthEndpoint { get; set; } = "http://s138.acttrader.com:10138/api/v2/auth/token";
-    public string WebSocketEndpoint { get; set; } = "ws://s138.acttrader.com:22138/ws?token={TOKEN}";
-    public string InstrumentsEndpoint { get; set; } = "http://s138.acttrader.com:10138/api/v2/market/instruments";
+    public string AuthEndpoint { get; set; } = "http://s138.acttrader.com:11138/api/v2/auth/token";
+    public string WebSocketEndpoint { get; set; } = "ws://s138.acttrader.com:23138/ws?token={TOKEN}";
+    public string InstrumentsEndpoint { get; set; } = "http://s138.acttrader.com:11138/api/v2/market/instruments";
 
     public string? Username { get; set; }
     public string? Password { get; set; }
 
     /// <summary>
     /// When true, runs the built-in simulated market feed instead of connecting to ActTrader.
-    /// Useful for zero-credential local demos or when a demo account lacks API entitlement.
+    /// Automatically set to false when ACTTRADER_USERNAME/PASSWORD are provided unless explicitly forced.
     /// </summary>
     public bool UseMockFeed { get; set; } = true;
 
     /// <summary>
-    /// When true and live ActTrader auth returns 401/access_denied, automatically falls back
-    /// to the simulated feed so the trading terminal remains usable without manual intervention.
+    /// When true and live ActTrader auth fails (401/network) or the demo WS streams only
+    /// placeholder bid=0/ask=0 quotes, supplements/falls back to simulated ticks so the UI stays usable.
     /// </summary>
     public bool AutoFallbackToMockOnAuthError { get; set; } = true;
 
@@ -37,11 +37,11 @@ public sealed class ActTraderOptions
 
     public List<string> DefaultInstruments { get; set; } = new()
     {
-        "BTC-USD",
+        "EURUSD",
         "GBPUSD",
         "USDJPY",
-        "EURUSD",
-        "XAUUSD",
-        "USOIL"
+        "BTCUSD",
+        "UKOIL",
+        "USDCHF"
     };
 }

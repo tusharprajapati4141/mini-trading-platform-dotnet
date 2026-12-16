@@ -8,8 +8,8 @@ services:
     environment:
       - ACTTRADER_USERNAME=${ACTTRADER_USERNAME:-}
       - ACTTRADER_PASSWORD=${ACTTRADER_PASSWORD:-}
-      - ACTTRADER_AUTH_URL=${ACTTRADER_AUTH_URL:-http://s138.acttrader.com:10138/api/v2/auth/token}
-      - ACTTRADER_WS_URL=${ACTTRADER_WS_URL:-ws://s138.acttrader.com:22138/ws?token={TOKEN}}
+      - ACTTRADER_AUTH_URL=${ACTTRADER_AUTH_URL:-http://s138.acttrader.com:11138/api/v2/auth/token}
+      - ACTTRADER_WS_URL=${ACTTRADER_WS_URL:-ws://s138.acttrader.com:23138/ws?token={TOKEN}}
     volumes:
       - trading_data:/app/data
     restart: unless-stopped

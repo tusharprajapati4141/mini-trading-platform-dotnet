@@ -21,8 +21,8 @@
           +--------------+--------------+                        |  - 150ms UI throttle timer  |    +-----------------------------+
                          |                                       +--------------+--------------+
                          v                                                      |
-          http://s138.acttrader.com:10138/api/v2/auth/token                     v
-                                                                 ws://s138.acttrader.com:22138/ws?token={TOKEN}
+          http://s138.acttrader.com:11138/api/v2/auth/token                     v
+                                                                 ws://s138.acttrader.com:23138/ws?token={TOKEN}
 ```
 
 ## Key Design Decisions
