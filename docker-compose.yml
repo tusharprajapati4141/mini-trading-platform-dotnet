@@ -1,0 +1,18 @@
+services:
+  trading-platform:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "5199:8080"
+    environment:
+      - ACTTRADER_USERNAME=${ACTTRADER_USERNAME:-}
+      - ACTTRADER_PASSWORD=${ACTTRADER_PASSWORD:-}
+      - ACTTRADER_AUTH_URL=${ACTTRADER_AUTH_URL:-http://s138.acttrader.com:10138/api/v2/auth/token}
+      - ACTTRADER_WS_URL=${ACTTRADER_WS_URL:-ws://s138.acttrader.com:22138/ws?token={TOKEN}}
+    volumes:
+      - trading_data:/app/data
+    restart: unless-stopped
+
+volumes:
+  trading_data:

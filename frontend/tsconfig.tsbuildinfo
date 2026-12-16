@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/main.tsx","./src/components/connectionmodal.tsx","./src/components/livepricespanel.tsx","./src/components/loginscreen.tsx","./src/components/orderpanel.tsx","./src/components/positionspanel.tsx","./src/components/tradehistorypanel.tsx","./src/hooks/usetradinghub.ts","./src/services/api.ts","./src/types/trading.ts"],"version":"5.9.3"}

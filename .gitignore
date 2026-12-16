@@ -1,0 +1,18 @@
+# .NET
+bin/
+obj/
+*.db
+*.db-shm
+*.db-wal
+appsettings.Development.json
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+src/TradingPlatform.Api/wwwroot/
+
+# Environment
+.env
+.vs/
+.vscode/
+.idea/
