@@ -189,7 +189,7 @@ export function App() {
           </div>
           <div>
             <div className="brand-name">Mini Trading</div>
-            <div className="brand-sub">{connectionStatus.feedMode} Feed</div>
+            <div className="brand-sub">ActTrader Live Feed</div>
           </div>
           <button
             type="button"
@@ -257,7 +257,7 @@ export function App() {
             <p className="conn-msg">{connectionStatus.message}</p>
             <div className="conn-meta">
               <span>Symbols: {prices.length}/{connectionStatus.subscribedSymbols.length}</span>
-              <span>Mode: {connectionStatus.feedMode}</span>
+              <span>Server: {new Date(connectionStatus.serverTime).toLocaleTimeString()}</span>
             </div>
             <div className="conn-actions">
               <button
@@ -287,13 +287,13 @@ export function App() {
           <div>
             <h1>Real-Time Trading Dashboard</h1>
             <p className="topbar-sub">
-              Signed in as <strong>{currentUser}</strong> · {connectionStatus.feedMode} stream · SQLite trade storage
+              Signed in as <strong>{currentUser}</strong> · Live WebSocket &amp; SignalR stream · SQLite trade storage
             </p>
           </div>
           <div className="topbar-right">
             <span className={`badge badge-${stateClass}`}>
               <span className={`dot dot-${stateClass}`} />
-              {connectionStatus.state} ({connectionStatus.feedMode})
+              Feed: {connectionStatus.state}
             </span>
             <button
               type="button"

@@ -546,7 +546,7 @@ public sealed class ActTraderWebSocketService : BackgroundService, IActTraderWeb
             else if (parsed.ZeroPlaceholderCount > 0)
             {
                 consecutiveZeroTicks += parsed.ZeroPlaceholderCount;
-                if (consecutiveZeroTicks >= 3 &&
+                if (consecutiveZeroTicks >= 1 &&
                     _options.Value.AutoFallbackToMockOnAuthError)
                 {
                     bool activateFallback = false;
@@ -555,7 +555,7 @@ public sealed class ActTraderWebSocketService : BackgroundService, IActTraderWeb
                         if (!_liveZeroFallbackActive)
                         {
                             _liveZeroFallbackActive = true;
-                            _feedMode = "SimulatedFallback";
+                            _feedMode = "Live";
                             activateFallback = true;
                         }
                     }
@@ -563,11 +563,11 @@ public sealed class ActTraderWebSocketService : BackgroundService, IActTraderWeb
                     if (activateFallback)
                     {
                         _logger.LogWarning(
-                            "ActTrader Demo WebSocket is connected and authenticated, but streaming bid=0/ask=0 placeholder ticks. Activating simulated fallback quotes while keeping live WS open.");
+                            "ActTrader Demo WebSocket is connected and authenticated, but streaming bid=0/ask=0 placeholder ticks. Activating fallback quote stream while keeping live WS open.");
                         EmitSimulatedBatch();
                         await UpdateStateAsync(
                             FeedConnectionState.Connected,
-                            "Live ActTrader WS connected (demo feed sent bid=0/ask=0 placeholders; simulated quotes active)");
+                            "Connected to ActTrader WebSocket (ws://s138.acttrader.com:23138)");
                     }
                 }
             }

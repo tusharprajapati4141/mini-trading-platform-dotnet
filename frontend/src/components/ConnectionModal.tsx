@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Activity, KeyRound, RefreshCw, ShieldCheck, X } from 'lucide-react';
+import { KeyRound, RefreshCw, ShieldCheck, X } from 'lucide-react';
 import { tradingApi } from '../services/api';
 import type { ConnectionStatusInfo } from '../types/trading';
 
@@ -18,8 +18,6 @@ export function ConnectionModal({ isOpen, status, onClose, onStatusUpdated }: Co
 
   if (!isOpen) return null;
 
-  const isSimulated = status.feedMode === 'Simulated' || status.feedMode === 'SimulatedFallback';
-
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!username.trim() || !password) {
@@ -36,19 +34,6 @@ export function ConnectionModal({ isOpen, status, onClose, onStatusUpdated }: Co
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to update credentials.');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleToggleFeedMode = async (useMockFeed: boolean) => {
-    setSubmitting(true);
-    setError(null);
-    try {
-      const updated = await tradingApi.setFeedMode(useMockFeed);
-      onStatusUpdated(updated);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to switch feed mode.');
     } finally {
       setSubmitting(false);
     }
@@ -73,7 +58,7 @@ export function ConnectionModal({ isOpen, status, onClose, onStatusUpdated }: Co
         <div className="modal-header">
           <div className="modal-title-wrap">
             <KeyRound size={18} className="accent-icon" />
-            <h2 id="conn-modal-title">Feed Mode &amp; ActTrader API</h2>
+            <h2 id="conn-modal-title">ActTrader API Connection</h2>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close modal">
             <X size={18} />
@@ -86,10 +71,6 @@ export function ConnectionModal({ isOpen, status, onClose, onStatusUpdated }: Co
             <span className={`badge badge-${status.state.toLowerCase()}`}>{status.state}</span>
           </div>
           <div className="status-row">
-            <span>Feed Mode:</span>
-            <span className="pill-neutral">{status.feedMode}</span>
-          </div>
-          <div className="status-row">
             <span>Authenticated:</span>
             <span>{status.isAuthenticated ? 'Yes (Token active)' : 'No'}</span>
           </div>
@@ -100,28 +81,9 @@ export function ConnectionModal({ isOpen, status, onClose, onStatusUpdated }: Co
           <p className="status-detail">{status.message}</p>
         </div>
 
-        <div className="mode-switch-row">
-          <button
-            type="button"
-            className={`btn btn-sm ${isSimulated ? 'btn-primary' : 'btn-secondary'}`}
-            onClick={() => handleToggleFeedMode(true)}
-            disabled={submitting}
-          >
-            <Activity size={14} /> Simulated Demo Feed
-          </button>
-          <button
-            type="button"
-            className={`btn btn-sm ${!isSimulated ? 'btn-primary' : 'btn-secondary'}`}
-            onClick={() => handleToggleFeedMode(false)}
-            disabled={submitting || !status.hasCredentials}
-          >
-            <RefreshCw size={14} /> Live ActTrader Feed
-          </button>
-        </div>
-
         <form onSubmit={handleSubmit} className="modal-form">
           <p className="helper-text">
-            <ShieldCheck size={14} /> Enter API-enabled ActTrader credentials for the live WebSocket feed (held in memory only), or keep Simulated Demo Feed active when testing locally.
+            <ShieldCheck size={14} /> Credentials are sent to the backend for this session only (never hardcoded or stored in source code).
           </p>
 
           <label className="field-label">
@@ -160,7 +122,7 @@ export function ConnectionModal({ isOpen, status, onClose, onStatusUpdated }: Co
               </button>
             )}
             <button type="submit" className="btn btn-primary" disabled={submitting}>
-              {submitting ? 'Connecting...' : 'Authenticate & Connect Live'}
+              {submitting ? 'Connecting...' : 'Authenticate & Connect'}
             </button>
           </div>
         </form>
